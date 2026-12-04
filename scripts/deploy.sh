@@ -186,7 +186,9 @@ echo "Using installed PostgreSQL major version: $PG_VERSION"
 
 if ! pg_lsclusters -h | awk '{print $2}' | grep -qx "$PG_CLUSTER"; then
     echo "Creating dedicated cluster $PG_VERSION/$PG_CLUSTER (auto-assigned port)"
-    pg_createcluster "$PG_VERSION" "$PG_CLUSTER" -- --auth-local=peer
+    # Both methods must be given: pg_createcluster leaves auth entirely to initdb as soon as any
+    # --auth* option is passed, and initdb's default for whichever one is omitted is `trust`.
+    pg_createcluster "$PG_VERSION" "$PG_CLUSTER" -- --auth-local=peer --auth-host=scram-sha-256
 fi
 systemctl enable --now "postgresql@${PG_VERSION}-${PG_CLUSTER}.service"
 
