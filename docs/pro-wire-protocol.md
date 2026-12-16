@@ -410,3 +410,45 @@ made `payment_id` opaque. A tampered or foreign cursor is rejected as `invalid_r
 Wire (JSON) field names describe **purpose to the consumer**, never server implementation, and carry
 **no unit suffix** (the unit is the §1 default; add one only for a genuine deviation) — timestamps take
 a `_ts` marker, durations `…_duration`.
+
+## 7. Group admin Pro proofs (Session groups)
+
+A group's member limit is raised while at least one of its admins holds a valid Pro proof. The admin stores
+that proof in the group's info config. The backend is not involved: this section only fixes the format so
+every client reads and checks it the same way.
+
+Because the proof carries no identity (§2), it does not by itself say who holds it, and the same proof is
+attached to the holder's messages. So the entry also carries a **binding signature**: the proof's rotating
+key signs the group and the admin's account, which only the holder of that rotating key can do. A proof
+copied from someone else's messages can't be bound to another account or group.
+
+**Signed message** — `group_sig = Ed25519(rotating_skey, M)` over the message directly (§1.1):
+```
+M =  "ProGroupAdmin_v0"        # 16-byte domain prefix
+  ‖  group_pubkey              # 32 bytes, raw: the group's Ed25519 public key (its id without the 03 prefix)
+  ‖  admin_session_id          # 33 bytes, raw: the admin's Session ID (05 prefix + X25519 public key)
+```
+
+**Storage** — group info config key `P`: a dict keyed by the admin's 33-byte Session ID, whose value is a
+bencoded dict (keys in sorted order):
+
+| key | value |
+| --- | --- |
+| `b` | `group_sig`, 64 bytes |
+| `e` | the proof's `expiry_ts`, integer seconds |
+| `g` | the proof's `revocation_tag`, 32 bytes |
+| `k` | the proof's `rotating_pkey`, 32 bytes |
+| `s` | the proof's backend `sig`, 64 bytes |
+
+Each admin writes only their own entry, so entries from different admins merge without conflict. The
+advisory account fields (§2.2) are not stored.
+
+**An entry counts** only if all of these hold at the time of checking:
+- the Session ID is an admin in the group's members config, not marked for removal;
+- the backend signature verifies (§2);
+- `group_sig` verifies against `rotating_pkey` for this group and this Session ID;
+- `expiry_ts` has not passed;
+- `revocation_tag` is not revoked (§4).
+
+Entries that fail any check are ignored, not removed; an admin's client replaces its own entry when its
+proof renews.
